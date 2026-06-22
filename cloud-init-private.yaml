@@ -1,0 +1,60 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+
+write_files:
+  - path: /opt/rustdesk/docker-compose.yml.tmpl
+    permissions: '0644'
+    content: |
+      services:
+        hbbs:
+          image: rustdesk/rustdesk-server:latest
+          container_name: hbbs
+          restart: unless-stopped
+          network_mode: host
+          command: hbbs -r __RELAY_HOST__:21117
+          volumes:
+            - ./data:/root
+          depends_on:
+            - hbbr
+        hbbr:
+          image: rustdesk/rustdesk-server:latest
+          container_name: hbbr
+          restart: unless-stopped
+          network_mode: host
+          command: hbbr
+          volumes:
+            - ./data:/root
+
+runcmd:
+  # --- Tailscale ---
+  - curl -fsSL https://tailscale.com/install.sh | sh
+  - |
+    tailscale up \
+      --authkey=__TAILSCALE_AUTHKEY__ \
+      --hostname=rustdesk-azure \
+      --ssh \
+      --accept-dns=false
+  - sleep 5
+  - 'TS_IP=$(tailscale ip -4 | head -n1); echo "Tailscale IP $TS_IP" > /var/log/rustdesk-bootstrap.log'
+
+  # --- Docker ---
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - |
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
+      > /etc/apt/sources.list.d/docker.list
+  - apt-get update -y
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+
+  # --- RustDesk ---
+  - TS_IP=$(tailscale ip -4 | head -n1); sed "s|__RELAY_HOST__|${TS_IP}|g" /opt/rustdesk/docker-compose.yml.tmpl > /opt/rustdesk/docker-compose.yml
+  - cd /opt/rustdesk && docker compose up -d
+  - echo "Bootstrap complete at $(date -u)" >> /var/log/rustdesk-bootstrap.log

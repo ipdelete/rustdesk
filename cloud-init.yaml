@@ -1,0 +1,51 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - ufw
+
+write_files:
+  - path: /opt/rustdesk/docker-compose.yml
+    permissions: '0644'
+    content: |
+      services:
+        hbbs:
+          image: rustdesk/rustdesk-server:latest
+          container_name: hbbs
+          restart: unless-stopped
+          network_mode: host
+          command: hbbs -r __RELAY_HOST__:21117
+          volumes:
+            - ./data:/root
+          depends_on:
+            - hbbr
+        hbbr:
+          image: rustdesk/rustdesk-server:latest
+          container_name: hbbr
+          restart: unless-stopped
+          network_mode: host
+          command: hbbr
+          volumes:
+            - ./data:/root
+
+runcmd:
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - |
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
+      > /etc/apt/sources.list.d/docker.list
+  - apt-get update -y
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  - ufw allow 22/tcp
+  - ufw allow 21115:21119/tcp
+  - ufw allow 21116/udp
+  - ufw --force enable
+  - RELAY_HOST=$(curl -fsSL -H Metadata:true "http://169.254.169.254/metadata/instance/network/interface/0/ipv4/ipAddress/0/publicIpAddress?api-version=2021-02-01&format=text")
+  - sed -i "s|__RELAY_HOST__|${RELAY_HOST}|g" /opt/rustdesk/docker-compose.yml
+  - cd /opt/rustdesk && docker compose up -d
