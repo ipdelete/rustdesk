@@ -1,6 +1,5 @@
 # Deploy output artifacts
 /tmp/rustdesk-deploy.json
-/tmp/rustdesk-private-deploy.json
 
 # macOS
 .DS_Store

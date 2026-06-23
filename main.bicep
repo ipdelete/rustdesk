@@ -1,78 +1,55 @@
-@description('Azure region for all resources.')
+@description('Azure region.')
 param location string = resourceGroup().location
 
-@description('Admin username for the VM.')
+@description('Admin username (used only for the local Linux account; SSH happens via Tailscale SSH).')
 param adminUsername string = 'azureuser'
 
-@description('SSH public key for the admin user (contents of ~/.ssh/id_rsa.pub or id_ed25519.pub).')
+@description('Tailscale auth key (tskey-auth-...). Generate at https://login.tailscale.com/admin/settings/keys with short expiry.')
 @secure()
-param sshPublicKey string
-
-@description('DNS label prefix. Final FQDN: <dnsLabel>.<region>.cloudapp.azure.com')
-param dnsPrefix string = 'rustdesk'
-
-@description('Owner handle appended to dnsPrefix for DNS label uniqueness (e.g. "ianphil" → "rustdesk-ianphil"). Leave empty for just the prefix.')
-param dnsOwner string = ''
-
-var dnsLabel = empty(dnsOwner) ? dnsPrefix : '${dnsPrefix}-${dnsOwner}'
+param tailscaleAuthKey string
 
 @description('VM size.')
 param vmSize string = 'Standard_B1s'
 
-var prefix = 'rustdesk'
+var prefix = 'rustdesk-priv'
 var vnetName = '${prefix}-vnet'
 var subnetName = 'default'
 var nsgName = '${prefix}-nsg'
-var pipName = '${prefix}-pip'
+var natGwName = '${prefix}-natgw'
+var natPipName = '${prefix}-natgw-pip'
 var nicName = '${prefix}-nic'
 var vmName = '${prefix}-vm'
 
-var cloudInit = loadTextContent('./cloud-init.yaml')
+var cloudInitRaw = loadTextContent('./cloud-init.yaml')
+var cloudInit = replace(cloudInitRaw, '__TAILSCALE_AUTHKEY__', tailscaleAuthKey)
 
+// NSG: default-deny inbound from internet. Default rules allow intra-VNet only.
+// No inbound allow rules. SSH/RustDesk traffic arrives via the Tailscale tunnel.
 resource nsg 'Microsoft.Network/networkSecurityGroups@2023-11-01' = {
   name: nsgName
   location: location
   properties: {
-    securityRules: [
-      {
-        name: 'AllowSSH'
-        properties: {
-          priority: 1000
-          access: 'Allow'
-          direction: 'Inbound'
-          protocol: 'Tcp'
-          sourceAddressPrefix: '*'
-          sourcePortRange: '*'
-          destinationAddressPrefix: '*'
-          destinationPortRange: '22'
-        }
-      }
-      {
-        name: 'AllowRustDeskTcp'
-        properties: {
-          priority: 1010
-          access: 'Allow'
-          direction: 'Inbound'
-          protocol: 'Tcp'
-          sourceAddressPrefix: '*'
-          sourcePortRange: '*'
-          destinationAddressPrefix: '*'
-          destinationPortRange: '21115-21119'
-        }
-      }
-      {
-        name: 'AllowRustDeskUdp'
-        properties: {
-          priority: 1020
-          access: 'Allow'
-          direction: 'Inbound'
-          protocol: 'Udp'
-          sourceAddressPrefix: '*'
-          sourcePortRange: '*'
-          destinationAddressPrefix: '*'
-          destinationPortRange: '21116'
-        }
-      }
+    securityRules: []
+  }
+}
+
+resource natPip 'Microsoft.Network/publicIPAddresses@2023-11-01' = {
+  name: natPipName
+  location: location
+  sku: { name: 'Standard' }
+  properties: {
+    publicIPAllocationMethod: 'Static'
+  }
+}
+
+resource natGw 'Microsoft.Network/natGateways@2023-11-01' = {
+  name: natGwName
+  location: location
+  sku: { name: 'Standard' }
+  properties: {
+    idleTimeoutInMinutes: 10
+    publicIpAddresses: [
+      { id: natPip.id }
     ]
   }
 }
@@ -82,29 +59,18 @@ resource vnet 'Microsoft.Network/virtualNetworks@2023-11-01' = {
   location: location
   properties: {
     addressSpace: {
-      addressPrefixes: [ '10.20.0.0/16' ]
+      addressPrefixes: [ '10.30.0.0/16' ]
     }
     subnets: [
       {
         name: subnetName
         properties: {
-          addressPrefix: '10.20.1.0/24'
+          addressPrefix: '10.30.1.0/24'
           networkSecurityGroup: { id: nsg.id }
+          natGateway: { id: natGw.id }
         }
       }
     ]
-  }
-}
-
-resource pip 'Microsoft.Network/publicIPAddresses@2023-11-01' = {
-  name: pipName
-  location: location
-  sku: { name: 'Standard' }
-  properties: {
-    publicIPAllocationMethod: 'Static'
-    dnsSettings: {
-      domainNameLabel: dnsLabel
-    }
   }
 }
 
@@ -118,7 +84,7 @@ resource nic 'Microsoft.Network/networkInterfaces@2023-11-01' = {
         properties: {
           subnet: { id: '${vnet.id}/subnets/${subnetName}' }
           privateIPAllocationMethod: 'Dynamic'
-          publicIPAddress: { id: pip.id }
+          // No publicIPAddress: VM has zero inbound exposure from the internet.
         }
       }
     ]
@@ -143,19 +109,11 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
       }
     }
     osProfile: {
-      computerName: vmName
+      computerName: 'rustdesk-azure'
       adminUsername: adminUsername
       customData: base64(cloudInit)
       linuxConfiguration: {
         disablePasswordAuthentication: true
-        ssh: {
-          publicKeys: [
-            {
-              path: '/home/${adminUsername}/.ssh/authorized_keys'
-              keyData: sshPublicKey
-            }
-          ]
-        }
       }
     }
     networkProfile: {
@@ -164,7 +122,8 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
   }
 }
 
-output publicIp string = pip.properties.ipAddress
-output fqdn string = pip.properties.dnsSettings.fqdn
-output sshCommand string = 'ssh ${adminUsername}@${pip.properties.dnsSettings.fqdn}'
-output getKeyCommand string = 'ssh ${adminUsername}@${pip.properties.dnsSettings.fqdn} "sudo docker logs hbbs 2>&1 | grep -i \'Key:\'"'
+output natGatewayEgressIp string = natPip.properties.ipAddress
+output tailscaleHostname string = 'rustdesk-azure'
+output sshViaTailscale string = 'tailscale ssh ${adminUsername}@rustdesk-azure'
+output getKeyCommand string = 'tailscale ssh ${adminUsername}@rustdesk-azure "sudo docker logs hbbs 2>&1 | grep -i Key:"'
+output rustdeskIdServer string = 'rustdesk-azure  (Tailscale MagicDNS)'
