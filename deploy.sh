@@ -6,6 +6,13 @@ RG_NAME="${RG_NAME:-rg-rustdesk-private}"
 VM_SIZE="${VM_SIZE:-Standard_B1s}"
 ADMIN_USERNAME="${ADMIN_USERNAME:-azureuser}"
 
+# Azure requires an SSH key in the Linux profile even though port 22 is blocked
+# by the NSG and ufw. Generate a throwaway keypair and discard the private key.
+TMP_KEY_DIR=$(mktemp -d)
+ssh-keygen -t ed25519 -f "$TMP_KEY_DIR/dummy" -N "" -q
+DUMMY_SSH_KEY="$(cat "$TMP_KEY_DIR/dummy.pub")"
+rm -rf "$TMP_KEY_DIR"
+
 if [[ -z "${TAILSCALE_AUTHKEY:-}" ]]; then
   read -r -s -p "Tailscale auth key (tskey-auth-...): " TAILSCALE_AUTHKEY
   echo
@@ -34,6 +41,7 @@ az deployment group create \
   --parameters \
       location="$LOCATION" \
       adminUsername="$ADMIN_USERNAME" \
+      sshPublicKey="$DUMMY_SSH_KEY" \
       tailscaleAuthKey="$TAILSCALE_AUTHKEY" \
       vmSize="$VM_SIZE" \
   --output json \

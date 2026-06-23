@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RustDesk on Azure — Network Diagram</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #0d1117;
+    color: #c9d1d9;
+    padding: 40px;
+    min-height: 100vh;
+  }
+  h1 { text-align: center; margin-bottom: 8px; font-size: 24px; color: #58a6ff; }
+  .subtitle { text-align: center; margin-bottom: 40px; font-size: 14px; color: #8b949e; }
+
+  .diagram {
+    max-width: 960px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+
+  /* Zone containers */
+  .zone {
+    border: 2px dashed;
+    border-radius: 16px;
+    padding: 28px 40px 28px;
+    text-align: center;
+    position: relative;
+  }
+  .zone-label {
+    position: absolute;
+    top: -12px;
+    left: 24px;
+    background: #0d1117;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .internet { border-color: #f85149; width: 320px; margin-bottom: 0; }
+  .internet .zone-label { color: #f85149; }
+  .azure { border-color: #58a6ff; width: 620px; margin-bottom: 0; }
+  .azure .zone-label { color: #58a6ff; }
+  .ts { border-color: #7c3aed; width: 560px; }
+  .ts .zone-label { color: #7c3aed; }
+
+  /* Boxes */
+  .box {
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin: 8px 0;
+    text-align: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+  }
+  .box .title { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+  .box .detail { font-size: 12px; color: #8b949e; }
+
+  .icon { font-size: 28px; margin-bottom: 6px; }
+
+  .red-box    { background: #3d1f1f; border: 1px solid #f85149; }
+  .red-box .title { color: #f85149; }
+  .blue-box   { background: #1a2332; border: 1px solid #58a6ff; }
+  .blue-box .title { color: #58a6ff; }
+  .purple-box { background: #241a36; border: 1px solid #7c3aed; }
+  .purple-box .title { color: #c084fc; }
+  .green-box  { background: #14321a; border: 1px solid #3fb950; }
+  .green-box .title { color: #3fb950; }
+  .gray-box   { background: #22272e; border: 1px solid #484f58; }
+  .gray-box .title { color: #c9d1d9; }
+
+  .row { display: flex; gap: 16px; justify-content: center; }
+
+  /* Connector lines */
+  .connector {
+    width: 2px;
+    height: 32px;
+    background: #484f58;
+    margin: 0 auto;
+  }
+  .connector-label {
+    position: relative;
+    display: inline-block;
+    background: #0d1117;
+    color: #8b949e;
+    font-size: 11px;
+    padding: 2px 8px;
+    top: -18px;
+    left: 8px;
+  }
+
+  /* Blocked indicator */
+  .blocked {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #3d1f1f;
+    border: 1px solid #f85149;
+    border-radius: 8px;
+    padding: 10px 16px;
+    font-size: 13px;
+    color: #f85149;
+    margin: 8px 0;
+  }
+
+  .arrow-down::after {
+    content: '▼';
+    display: block;
+    text-align: center;
+    color: #484f58;
+    font-size: 14px;
+    margin-top: 2px;
+  }
+
+  .legend {
+    margin-top: 40px;
+    max-width: 960px;
+    margin-left: auto;
+    margin-right: auto;
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #8b949e;
+  }
+  .legend-swatch {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1px solid;
+  }
+</style>
+</head>
+<body>
+
+<h1>RustDesk on Azure — Tailscale-Only Network</h1>
+<p class="subtitle">Zero inbound exposure from the internet · All access via Tailscale tunnel</p>
+
+<div class="diagram">
+
+  <!-- Internet -->
+  <div class="zone internet">
+    <span class="zone-label">Internet</span>
+    <div class="box red-box">
+      <div class="icon">🌐</div>
+      <div class="title">Public Internet</div>
+      <div class="detail">Cannot reach the VM</div>
+    </div>
+  </div>
+
+  <!-- Blocked -->
+  <div class="connector arrow-down"></div>
+  <div class="blocked">🚫 No public IP · NSG denies all inbound · ufw denies non-tailscale0</div>
+  <div class="connector arrow-down"></div>
+
+  <!-- Azure -->
+  <div class="zone azure">
+    <span class="zone-label">Azure (rg-rustdesk-private)</span>
+
+    <!-- NAT Gateway -->
+    <div class="box blue-box" style="width: 280px; margin: 0 auto 8px;">
+      <div class="icon">🚪</div>
+      <div class="title">NAT Gateway</div>
+      <div class="detail">Egress only · Static public IP</div>
+    </div>
+
+    <div class="connector arrow-down" style="height: 20px;"></div>
+
+    <!-- VNet -->
+    <div class="box blue-box" style="width: 480px;">
+      <div class="icon">🖧</div>
+      <div class="title">VNet 10.30.0.0/16</div>
+      <div class="detail">Subnet: 10.30.1.0/24 · NSG: no inbound rules</div>
+    </div>
+
+    <div class="connector arrow-down"></div>
+
+    <!-- VM -->
+    <div class="box blue-box" style="width: 480px;">
+      <div class="icon">💻</div>
+      <div class="title">Ubuntu 24.04 VM (Standard_B1s)</div>
+      <div class="detail">No public IP · NIC on private subnet only</div>
+    </div>
+
+    <div class="connector arrow-down"></div>
+
+    <!-- Tailscale zone inside VM -->
+    <div class="zone ts" style="margin-top: 4px;">
+      <span class="zone-label">Tailscale Tunnel</span>
+
+      <div class="box purple-box">
+        <div class="icon">🔑</div>
+        <div class="title">Tailscale (tailscale0)</div>
+        <div class="detail">Hostname: rustdesk-azure · Tailscale SSH enabled · MagicDNS</div>
+      </div>
+
+      <div class="connector arrow-down"></div>
+
+      <!-- Containers -->
+      <div class="row">
+        <div class="box green-box">
+          <div class="icon">📦</div>
+          <div class="title">hbbs</div>
+          <div class="detail">ID Server · port 21115-21116<br>network_mode: host</div>
+        </div>
+        <div class="box green-box">
+          <div class="icon">📦</div>
+          <div class="title">hbbr</div>
+          <div class="detail">Relay Server · port 21117<br>network_mode: host</div>
+        </div>
+      </div>
+
+      <div class="connector arrow-down"></div>
+
+      <div class="box gray-box" style="width: 200px;">
+        <div class="icon">📂</div>
+        <div class="title">/opt/rustdesk/data</div>
+        <div class="detail">Keys & state</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tailscale clients -->
+  <div class="connector arrow-down"></div>
+  <div style="text-align: center; color: #7c3aed; font-size: 13px; margin-bottom: 4px;">Encrypted WireGuard tunnel</div>
+  <div class="connector arrow-down"></div>
+
+  <div class="zone ts">
+    <span class="zone-label">Tailscale Tailnet</span>
+    <div class="row">
+      <div class="box purple-box" style="width: 180px;">
+        <div class="icon">🖥️</div>
+        <div class="title">RustDesk Client</div>
+        <div class="detail">Your laptop</div>
+      </div>
+      <div class="box purple-box" style="width: 180px;">
+        <div class="icon">📱</div>
+        <div class="title">RustDesk Client</div>
+        <div class="detail">Your phone</div>
+      </div>
+    </div>
+    <div style="margin-top: 12px; font-size: 12px; color: #8b949e;">
+      ID/Relay Server: <code style="color:#c084fc;">rustdesk-azure</code> (MagicDNS)
+    </div>
+  </div>
+
+</div>
+
+<div class="legend">
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#3d1f1f; border-color:#f85149;"></div>
+    Blocked / Internet
+  </div>
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#1a2332; border-color:#58a6ff;"></div>
+    Azure infrastructure
+  </div>
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#241a36; border-color:#7c3aed;"></div>
+    Tailscale tunnel / tailnet
+  </div>
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#14321a; border-color:#3fb950;"></div>
+    RustDesk containers
+  </div>
+  <div class="legend-item">
+    <div class="legend-swatch" style="background:#22272e; border-color:#484f58;"></div>
+    Data storage
+  </div>
+</div>
+
+</body>
+</html>

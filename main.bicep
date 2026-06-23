@@ -8,6 +8,10 @@ param adminUsername string = 'azureuser'
 @secure()
 param tailscaleAuthKey string
 
+@description('SSH public key (required by Azure API; port 22 is blocked by NSG and ufw).')
+@secure()
+param sshPublicKey string
+
 @description('VM size.')
 param vmSize string = 'Standard_B1s'
 
@@ -114,6 +118,14 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
       customData: base64(cloudInit)
       linuxConfiguration: {
         disablePasswordAuthentication: true
+        ssh: {
+          publicKeys: [
+            {
+              path: '/home/${adminUsername}/.ssh/authorized_keys'
+              keyData: sshPublicKey
+            }
+          ]
+        }
       }
     }
     networkProfile: {
