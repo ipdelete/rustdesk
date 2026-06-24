@@ -39,7 +39,8 @@ runcmd:
     tailscale up \
       --authkey=__TAILSCALE_AUTHKEY__ \
       --hostname=rustdesk-azure \
-      --ssh
+      --ssh \
+      --advertise-exit-node
   - sleep 5
   - 'TS_IP=$(tailscale ip -4 | head -n1); echo "Tailscale IP $TS_IP" > /var/log/rustdesk-bootstrap.log'
 
